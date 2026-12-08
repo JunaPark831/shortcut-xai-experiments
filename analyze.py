@@ -137,7 +137,7 @@ def main():
         if pr:
             prb.append(dict(run=d.name, tag=tag, p=p, seed=seed, **pr))
     write("runs.csv", runs)
-    keys = [k for k, v in runs[0].items() if isinstance(v, float) and k != "p"]
+    keys = list(dict.fromkeys(k for r in runs for k, v in r.items() if isinstance(v, float) and k != "p"))  # 전체 실행의 열 합집합
     groups = []
     for tag, p in sorted({(r["tag"], r["p"]) for r in runs}, key=str):
         g = [r for r in runs if r["tag"] == tag and (r["p"] == p or p != p)]
