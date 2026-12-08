@@ -37,6 +37,36 @@ python analyze.py runs <원 저장소>/results/per_model.csv   # 요약 표 (res
 
 합계는 5070에서 약 32시간, 5090에서 약 14시간으로 추정합니다. 단계는 위 순서로 돌고, `fixes`·`depth`·`analyze`는 `base`가 끝나 있어야 합니다. `cues`·`vit`·`extra`는 독립이라 다른 GPU에서 따로 돌려도 됩니다.
 
+## 나눠 돌리기
+
+체크포인트를 주고받지 않아도 되도록, 서로 의존하지 않게 둘로 나눴습니다. 시간은 RTX 5070 기준 추정입니다.
+
+| 담당 | 단계 | 추정 시간 | 비고 |
+|---|---|---|---|
+| A: RTX 5070 (12GB) | `depth` → `cues` | 약 4.5시간 (오차를 넣어도 6시간 안) | ResNet-18만 씁니다. 둘 다 ImageNet 가중치에서 시작해 `base`가 필요 없습니다. |
+| B: 연구실 GPU | `base` → `cells` → `analyze` → `fixes` → `vit` → `extra` | 5070 기준 약 27시간, 4090급이면 약 14시간 | `analyze`와 `fixes`가 `base`·`cells`의 체크포인트를 씁니다. `vit`·`extra`는 독립이라 GPU가 하나 더 있으면 따로 돌려도 됩니다. |
+
+```bash
+git clone https://github.com/JunaPark831/shortcut-xai-experiments && cd shortcut-xai-experiments
+bash setup.sh
+
+# A (12GB 카드라 CHUNK를 줄입니다)
+CHUNK=128 python run.py depth cues --smoke
+CHUNK=128 python run.py depth cues > run.log 2>&1
+
+# B
+python run.py base cells analyze fixes vit extra --smoke
+python run.py base cells analyze fixes vit extra > run.log 2>&1
+# B, GPU가 둘이면: 한쪽은 base cells analyze fixes, 다른 쪽은 vit extra
+```
+
+끝나면 요약 표와 체크포인트를 뺀 결과를 공유합니다.
+
+```bash
+python analyze.py runs                               # results/*.csv
+tar --exclude='*.pt' -czf runs_결과.tar.gz runs results   # 체크포인트 제외
+```
+
 ## 결과물
 
 `runs/<이름>/`에 실행마다 저장됩니다. 이름은 `<종류>_p<학습 p>_s<seed>`입니다.
