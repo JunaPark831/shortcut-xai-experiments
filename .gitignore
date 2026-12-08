@@ -1,0 +1,7 @@
+data/
+runs*/
+results*/
+__pycache__/
+*.pt
+*.log
+.DS_Store
