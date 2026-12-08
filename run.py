@@ -1,5 +1,5 @@
 """실행 드라이버.   python run.py <단계 ...> [--smoke] [--no-pretrained]
-단계(이 순서로 돈다): base cells analyze fixes depth cues vit extra      all = 전부
+단계(이 순서로 돈다): base cells analyze fixes depth cues fixcues vit extra      all = 전부
 같은 명령을 다시 치면 끝난 작업은 건너뛴다. 작업 하나가 실패해도 runs/_errors.log에 남기고 다음으로 간다
 (빌린 시간에 오류 하나로 전체가 서지 않게). --smoke는 수십 장으로 모든 경로를 한 번씩 지나가 본다."""
 import json
@@ -160,6 +160,26 @@ def s_cues():
     explain(names(("lp-pattern", "ft-pattern"), (PB,), (0,)))
 
 
+def s_fixcues():
+    """고치는 방법이 색 패치 말고 다른 단서에서도 듣는가. cues 단계의 lp-/ft-<단서> 모델이 runs/에 있어야 한다(DFR의 재료).
+    사후: head만 균형 자료로 재학습(DFR) / 단서를 아는 방법: Group DRO(FT·LP) / 모르는 방법: JTT.
+    끝으로 고친 무늬 패치 모델에 설명 방법을 다시 돌려 지도가 패치를 덜 짚는지 본다(고치기 전 = cues의 ft-pattern)."""
+    P, cues = PB, ("pattern", "tint", "grating")
+    for s in SEEDS:  # 값싸고 학습이 필요 없는 DFR부터
+        for cue in cues:
+            for src in ("ft", "lp"):
+                for n in (10, 400):
+                    nm = f"dfr-{src}-{cue}-n{n}-r{P0:.2f}_p{P:.2f}_s{s}"
+                    job("dfr", nm, fixes.dfr, nm, f"{src}-{cue}_p{P:.2f}_s{s}", 2 if SMOKE else n, P0, s, DATA, LIM)
+                    job("eval", nm, xp.evaluate, nm, DATA, LIM)
+    train([c for s in SEEDS for cue in cues for c in (
+        cfg(f"ft-e2-{cue}", "ft", P, s, cue=cue, epochs=2),  # 일찍 멈춘 모델 (jtt의 오답 집합용)
+        cfg(f"ft-gdro-{cue}", "ft", P, s, cue=cue, method="gdro", select="bal"),
+        cfg(f"lp-gdro-{cue}", "lp", P, s, cue=cue, method="gdro", select="bal"),
+        cfg(f"ft-jtt-{cue}", "ft", P, s, cue=cue, method="jtt", up_from=f"ft-e2-{cue}_p{P:.2f}_s{s}"))])
+    explain(names(("dfr-ft-pattern-n400-r%.2f" % P0, "ft-gdro-pattern", "ft-jtt-pattern"), (P,), (0,)))
+
+
 def s_vit():
     """다른 backbone: DeiT-S(지도), DINO ViT-S(자기지도), CLIP ViT-B/32(언어 지도)."""
     train([cfg(f"{a}-{k}", k, p, s, arch=a) for s in SEEDS for a in ("deit_s", "dino_s", "clip_b32")
@@ -182,8 +202,8 @@ def s_extra():
             train([cfg(f"lp-simclr{jit}", "lp", PB, s, init=f"run:{nm}", reset_head=True)])
 
 
-STAGES = dict(base=s_base, cells=s_cells, analyze=s_analyze, fixes=s_fixes, depth=s_depth, cues=s_cues, vit=s_vit,
-              extra=s_extra)
+STAGES = dict(base=s_base, cells=s_cells, analyze=s_analyze, fixes=s_fixes, depth=s_depth, cues=s_cues,
+              fixcues=s_fixcues, vit=s_vit, extra=s_extra)
 
 
 def smoke_checks():

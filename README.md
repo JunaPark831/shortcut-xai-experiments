@@ -3,11 +3,11 @@
 "Does Freezing Pretrained Features Mitigate Shortcut Learning?" 프로젝트의 추가 실험 코드입니다.
 [H-Jae/frozen-features-shortcut](https://github.com/H-Jae/frozen-features-shortcut)(commit 26217cf)의 데이터·분할·패치·학습 설정을 그대로 쓰고, 그 위에 강의 L04~L14의 방법을 얹었습니다. `common.py`는 그 저장소의 파일을 그대로 가져온 것입니다.
 
-## 지금 상태 (2026-12-08)
+## 지금 상태 (2026-12-08 밤)
 
 - 모든 단계를 수십 장짜리 축소판으로 CPU에서 한 번씩 통과시켰습니다(오류 0).
-- **GPU 본 실행은 아직 한 번도 하지 않았습니다.** bf16·CUDA 경로, 사전학습 가중치와 CLIP 내려받기는 확인 전입니다. 본 실행 전에 반드시 `--smoke`를 먼저 돌려 주세요.
-- 아래 시간은 원 저장소의 RTX 5070 실측(LP 104초, FT 177초, Scratch 710초)에서 환산한 추정입니다.
+- `depth`와 `cues`는 RTX 5070에서 본 실행이 끝났습니다(4시간 10분, 오류 0). 나머지 단계는 GPU 본 실행 결과를 아직 받지 못했습니다. ViT 가중치와 CLIP 내려받기는 확인 전이니 본 실행 전에 `--smoke`를 먼저 돌려 주세요.
+- 아래 시간은 원 저장소의 RTX 5070 실측(LP 104초, FT 177초, Scratch 710초)에서 환산한 추정입니다. `depth`·`cues`는 추정 4.6시간에 실제 4.2시간이었습니다.
 
 ## 실행
 
@@ -32,10 +32,11 @@ python analyze.py runs <원 저장소>/results/per_model.csv   # 요약 표 (res
 | `fixes` | 재가중, Group DRO, 적대적 de-biasing, 색 무작위·최악의 색 증강, JTT, LfF, LP-FT, CLIP zero-shot 증류, 적대 학습, DFR, 층별 재학습 | L12~L14 | 5.6 / 2.5 |
 | `depth` | 한 블록만 풀어 학습, FT 학습률 4가지 | L13 | 2.3 / 1.0 |
 | `cues` | 흑백 무늬 패치, 전체 색조, 전체 줄무늬 | — | 2.3 / 1.0 |
+| `fixcues` | 고치는 방법이 다른 단서(무늬·색조·줄무늬)에서도 듣는가: head 재학습(DFR), Group DRO, JTT. 고친 무늬 모델의 설명 지도 | L13 | 2.7 / 1.2 |
 | `vit` | DeiT-S/16, DINO ViT-S/16, CLIP ViT-B/32 (dM 분해용 특징, IG 256단계 포함) | L12 | 8.9 / 4.0 |
 | `extra` | SimCLR로 더 학습한 뒤 LP | L13 | 1.4 / 0.6 |
 
-합계는 5070에서 약 32시간, 5090에서 약 14시간으로 추정합니다. 단계는 위 순서로 돌고, `fixes`·`depth`·`analyze`는 `base`가 끝나 있어야 합니다. `cues`·`vit`·`extra`는 독립이라 다른 GPU에서 따로 돌려도 됩니다.
+합계는 5070에서 약 35시간, 5090에서 약 15시간으로 추정합니다. 단계는 위 순서로 돌고, `analyze`와 `fixes`는 `base`·`cells`가, `fixcues`는 `cues`가 끝나 있어야 합니다. `depth`·`cues`·`vit`·`extra`는 독립이라 다른 GPU에서 따로 돌려도 됩니다.
 
 ## 나눠 돌리기
 
@@ -59,6 +60,27 @@ python run.py base cells analyze fixes vit extra --smoke
 python run.py base cells analyze fixes vit extra > run.log 2>&1
 # B, GPU가 둘이면: 한쪽은 base cells analyze fixes, 다른 쪽은 vit extra
 ```
+
+### A 추가 몫: `fixcues` (12/8 밤 추가)
+
+`fixes`는 색 패치에서만 고치는 방법을 돌립니다. 그 방법이 색 패치에만 통하는 요령이 아닌지 보려고, `cues`에서 학습한 세 단서 모델(p=.99, seed 3개)에 같은 방법을 적용합니다. RTX 5070에서 약 2시간 40분으로 추정합니다.
+
+| 종류 | 실행 이름 | 내용 |
+|---|---|---|
+| 사후 수리 | `dfr-{ft,lp}-<단서>-n{10,400}-r0.10` | 몸통은 그대로 두고 head만 균형 검증 자료(클래스당 10장 / 400장)로 다시 맞춤 |
+| 단서를 아는 방법 | `ft-gdro-<단서>`, `lp-gdro-<단서>` | Group DRO. checkpoint는 균형 검증으로 고름 |
+| 단서를 모르는 방법 | `ft-jtt-<단서>` (재료: `ft-e2-<단서>`) | 2에폭에서 멈춘 모델이 틀린 학습 사진의 가중치를 50배로 |
+| 확인 | 위 무늬 모델 3개(seed 0)의 `attrib.npz` | 고친 뒤 설명 지도가 패치를 덜 짚는지. 고치기 전은 `cues`의 `ft-pattern_p0.99_s0` |
+
+```bash
+git pull
+ls runs/ft-grating_p0.99_s0/best.pt      # cues 단계의 체크포인트가 남아 있어야 합니다. 없으면 python run.py cues 부터
+CHUNK=128 python run.py cues fixcues --smoke
+CHUNK=128 python run.py fixcues > run_fixcues.log 2>&1
+python analyze.py runs
+```
+
+고치는 방법의 설정(JTT의 2에폭·50배, Group DRO의 step 0.01)은 색 패치용으로 정한 값 그대로이고 단서별 튜닝은 없습니다.
 
 끝나면 요약 표와 체크포인트를 뺀 결과를 공유합니다.
 
@@ -94,4 +116,5 @@ tar --exclude='*.pt' -czf runs_결과.tar.gz runs results   # 체크포인트 �
 | `attrib.py` | 설명 방법들과 채점, sanity check. `attrib.demo()`는 답을 아는 선형 모델로 하는 자기검사 |
 | `probe.py` | 채널별 패치 탐지, 공격, 반응 곡선, kNN, 충돌 표본 탐지 |
 | `run.py` | 단계 정의와 실행 |
+| `lp_remove.py` | 얼린 ImageNet 특징에서 네 단서의 방향을 찾아 빼고 head만 다시 학습 (GPU 없이 맥에서 약 10분). 결과는 `runs_lp_remove/results.json` |
 | `analyze.py` | 결과 요약 표 |
