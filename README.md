@@ -117,4 +117,7 @@ tar --exclude='*.pt' -czf runs_결과.tar.gz runs results   # 체크포인트 �
 | `probe.py` | 채널별 패치 탐지, 공격, 반응 곡선, kNN, 충돌 표본 탐지 |
 | `run.py` | 단계 정의와 실행 |
 | `lp_remove.py` | 얼린 ImageNet 특징에서 네 단서의 방향을 찾아 빼고 head만 다시 학습 (GPU 없이 맥에서 약 10분). 결과는 `runs_lp_remove/results.json` |
+| `unit_ablate.py` | 마지막 층 앞 유닛 512개 중 단서 쪽으로 미는 유닛을 찾아 끄고 다시 채점 (GPU·학습 없이 numpy만). 결과는 `runs_unit_ablate/results.json` |
 | `analyze.py` | 결과 요약 표 |
+| `figures/make_figs.py` | 발표 그래프를 결과 파일(csv·json·npz)에서 직접 그린다. 인자는 파일 머리말 참고 |
+| `figures/make_maps.py` | 수정 전후 모델의 실제 attribution map 그림 (저장된 `attrib.npz`를 읽는다) |
