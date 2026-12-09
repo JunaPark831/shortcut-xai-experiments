@@ -121,3 +121,4 @@ tar --exclude='*.pt' -czf runs_결과.tar.gz runs results   # 체크포인트 �
 | `analyze.py` | 결과 요약 표 |
 | `figures/make_figs.py` | 발표 그래프를 결과 파일(csv·json·npz)에서 직접 그린다. 인자는 파일 머리말 참고 |
 | `figures/make_maps.py` | 수정 전후 모델의 실제 attribution map 그림 (저장된 `attrib.npz`를 읽는다) |
+| `figures/make_pics.py` | 발표용 그림 자료: 실제 입력 사진, patch 색을 바꿨을 때 세 모델의 답, LP·FT·Scratch와 method별 attribution map (저장된 결과만 읽는다) |
