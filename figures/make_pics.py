@@ -242,6 +242,10 @@ def pic_where_and_p():
     print(f"[pic5 where] test idx {s200[pick].tolist()}  true {[CLS[k] for k in y[s200[pick]]]}  patch {[CLS[k] for k in w[s200[pick]]]}  "
           + "  ".join(f"{name} → {[CLS[k] for k in pred[m]['wrong'][s200[pick]]]}" for m, name, _ in MODELS))
     for me, mn in meths: print(f"  {mn:<12} patch share (seed 0, 200 pictures): " + "  ".join(f"{name} {share(f'{m}_p0.99_s0', me):.1f}" for m, name, _ in MODELS))
+    # CNN 에는 attention 이 없다. 그 자리에 흔히 쓰는 Grad-CAM 을 같은 사진·같은 모델로 (layer4 = 7x7, layer3 = 14x14, layer2 = 28x28)
+    cams = [("cam", "Grad-CAM (layer4)"), ("gcam3", "Grad-CAM (layer3)"), ("gcam2", "Grad-CAM (layer2)")]
+    map_table("pic9_gradcam.png", [(mn, [(f"{m}_p0.99_s0", A[m], me, name, c) for m, name, c in MODELS]) for me, mn in cams], wrong, pick)
+    for me, mn in cams: print(f"[pic9 gradcam] {mn:<18} patch share (seed 0, 200 pictures): " + "  ".join(f"{name} {share(f'{m}_p0.99_s0', me):.1f}" for m, name, _ in MODELS))
     # p 가 커질수록: 같은 사진, LIME, LP 와 FT 의 p = 0.10 / 0.90 / 0.99 (seed 0)
     PS, groups = ("0.10", "0.90", "0.99"), []
     for m, name, c in MODELS[:2]:
