@@ -33,14 +33,15 @@ for b in body.blocks:
 
 @torch.no_grad()
 def attend(x):
-    """x: (B,3,224,224) [0,1] -> feature (B,384), last-layer CLS attention (B,14,14), rollout (B,14,14)."""
+    """x: (B,3,224,224) [0,1] -> feature (B,384), last-layer CLS attention (B,14,14), rollout (B,14,14), block 마다 patch token 4개의 몫 (B,12)."""
     att.clear(); f = body((x - mean) / std)
     A = [a.mean(1) for a in att]; assert len(A) == 12 and A[0].shape[1:] == (197, 197)
     eye = torch.eye(197); R = eye.expand(len(x), -1, -1)
     for a in A:
         a = 0.5 * a + 0.5 * eye; R = (a / a.sum(-1, keepdim=True)) @ R
     grid = lambda v: (v / v.sum(1, keepdim=True)).reshape(-1, 14, 14).numpy()
-    return f.numpy(), grid(A[-1][:, 0, 1:]), grid(R[:, 0, 1:])
+    by_block = np.stack([grid(a[:, 0, 1:])[:, 12:, 12:].sum((1, 2)) for a in A], 1)   # block 마다 CLS attention 중 patch token 4개의 몫
+    return f.numpy(), grid(A[-1][:, 0, 1:]), grid(R[:, 0, 1:]), by_block
 
 
 def batched(x):
@@ -62,6 +63,7 @@ mass = {(k, j): 100 * res[k][j][:, tok].sum(1) for k in res for j in (1, 2)}
 for j, name in ((1, "last layer"), (2, "rollout")):
     print(f"[attn] CLS attention on the 4 patch tokens ({name}), mean of 200: no patch {mass['none', j].mean():.1f}%  ->  wrong patch {mass['wrong', j].mean():.1f}%"
           f"   (rises in {int((mass['wrong', j] > mass['none', j]).sum())}/200 pictures)")
+assert all(np.allclose(100 * res[k][3][:, -1], mass[k, 1], atol=1e-3) for k in res)       # 마지막 block 의 값은 위의 last 와 같아야 한다
 pred = {k: Lg[k].argmax(1) for k in ("none", "wrong")}
 print(f"[attn] {RUN} on these 200: answers the patch class {100 * (pred['wrong'][s200] == w[s200]).mean():.1f}%, accuracy without a patch {100 * (pred['none'][s200] == y[s200]).mean():.1f}%")
 
@@ -91,3 +93,44 @@ P.txt(f, H, 12, H - 15, "Each map scaled to its own maximum.  Rollout = attentio
       fontsize=12.5, color=P.MUTE)
 P.save(f, "pic8_attention.png")
 print(f"[attn] shown test idx {s200[pick].tolist()}: " + "  ".join(f"last {mass['none', 1][k]:.1f}->{mass['wrong', 1][k]:.1f}, rollout {mass['none', 2][k]:.1f}->{mass['wrong', 2][k]:.1f}" for k in pick))
+
+
+# ---------------------------------------------------------------- attention score 그래프
+# ViT 에는 time step 이 없다. 여기서 step 은 (왼쪽) 깊이 방향의 block 12개, (오른쪽) token 위치 196개 (왼쪽 위에서 오른쪽 아래로).
+import matplotlib.pyplot as plt
+
+plt.rcParams.update({"font.size": 16, "axes.labelcolor": P.INK, "axes.edgecolor": P.EDGE, "xtick.color": P.INK, "ytick.color": P.MUTE, "axes.spines.top": False, "axes.spines.right": False,
+                     "axes.facecolor": P.PAPER, "figure.facecolor": P.PAPER, "axes.grid": True, "axes.grid.axis": "y", "grid.color": "#DDE1E8", "grid.linewidth": 1, "axes.axisbelow": True,
+                     "axes.titlesize": 18, "axes.titleweight": "bold", "axes.titlelocation": "left", "axes.titlepad": 14, "xtick.major.size": 0, "ytick.major.size": 0, "legend.frameon": False})
+BLUE, GREEN = "#1D5FD0", "#2E8F5B"                                           # 파랑 = LP 의 색. 조건 둘은 색 + 선 모양(실선/점선) + 이름표로 구분한다 (validate_palette 통과)
+STY = {"none": ("No patch", GREEN, (0, (5, 3)), P.PAPER), "wrong": ("Wrong patch", BLUE, "-", BLUE)}
+f, (a1, a2) = plt.subplots(1, 2, figsize=(W / 100, 5.5), dpi=100, constrained_layout=True, gridspec_kw={"width_ratios": [1, 1.3]})
+blocks, posn, pidx = np.arange(1, 13), np.arange(1, 197), np.flatnonzero(tok.ravel())
+for k, (lab, c, ls, mfc) in STY.items():
+    v = 100 * res[k][3]; m = v.mean(0); lo, hi = np.percentile(v, [25, 75], axis=0)
+    a1.fill_between(blocks, lo, hi, color=c, alpha=0.14, lw=0)
+    a1.plot(blocks, m, color=c, ls=ls, lw=2.4, marker="o", ms=8, mfc=mfc, mec=c, mew=2)
+    a1.annotate(f"{lab}  {m[-1]:.1f}%", (12, m[-1]), (12, 0), textcoords="offset points", va="center", fontsize=15, fontweight="bold")
+    print(f"[attn score] {lab:<12} by block 1..12: " + " ".join(f"{x:.1f}" for x in m) + f"   (block 12 middle 50%: {lo[-1]:.1f}..{hi[-1]:.1f})")
+    prof = 100 * res[k][1].reshape(len(s200), 196).mean(0)
+    a2.plot(posn, prof, color=c, ls=ls, lw=2, label=lab)
+    if k == "wrong":
+        a2.scatter(posn[pidx], prof[pidx], s=70, color=c, edgecolor=P.PAPER, linewidth=1.5, zorder=3)
+        a2.annotate("the patch's 4 tokens\n(positions 181, 182, 195, 196)", (posn[pidx[3]], prof[pidx[3]]), (-34, -4), textcoords="offset points", ha="right", va="center", fontsize=14,
+                    arrowprops=dict(arrowstyle="-", color=P.MUTE, lw=1.2, shrinkB=8))
+    print(f"[attn score] {lab:<12} last block, per token: patch tokens {[round(float(x), 2) for x in prof[pidx]]}  largest other token {np.delete(prof, pidx).max():.2f}  (uniform {100 / 196:.2f})")
+    profs = dict(globals().get("profs", {}), **{k: prof})
+dp = profs["wrong"] - profs["none"]
+print(f"[attn score] last block, wrong - none per token: patch tokens {[round(float(x), 2) for x in dp[pidx]]} (sum {dp[pidx].sum():+.1f})   other 192 tokens: largest |change| {np.abs(np.delete(dp, pidx)).max():.2f}, sum {np.delete(dp, pidx).sum():+.1f}")
+a1.axhline(100 * 4 / 196, color=P.EDGE, lw=1.2, ls=(0, (2, 3)))
+a1.annotate("even spread 2.0%", (16.3, 100 * 4 / 196), (0, -7), textcoords="offset points", ha="right", va="top", fontsize=13, color=P.MUTE)
+a1.set_xticks(blocks); a1.set_xlim(0.5, 16.4); a1.set_ylim(0, None)
+a1.set_xlabel("Block (step through the network's depth)"); a1.set_ylabel("Attention score on the patch (%)")
+a1.set_title("Attention on the patch, block by block")
+a2.axhline(100 / 196, color=P.EDGE, lw=1.2, ls=(0, (2, 3)))
+a2.set_xticks([1, 29, 57, 85, 113, 141, 169, 196]); a2.set_xlim(-2, 199); a2.set_ylim(0, None)
+a2.set_xlabel("Token position (16 px tokens, left to right, top to bottom)"); a2.set_ylabel("Mean attention score (%)")
+a2.set_title("Attention at each token position, last block"); a2.legend(loc="upper left", fontsize=14, handlelength=2.4)
+f.supxlabel("Frozen DeiT-S/16 = the LP backbone.  Score = share of the CLS token's attention (heads averaged).  Lines = mean of 200 pictures, band = middle 50%.  Dotted = even spread.\n"
+            "A ViT has no time steps: the steps here are its 12 blocks (left) and its 196 token positions (right).", fontsize=12.5, color=P.MUTE, x=0.008, ha="left", linespacing=1.5)
+f.savefig(P.OUT / "pic10_attn_score.png", dpi=200, facecolor=P.PAPER); plt.close(f); print("saved pic10_attn_score.png")
